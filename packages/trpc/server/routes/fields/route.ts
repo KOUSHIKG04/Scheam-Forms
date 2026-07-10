@@ -1,4 +1,4 @@
-import { asc, db, desc, eq } from "@repo/database";
+import { and, asc, db, desc, eq } from "@repo/database";
 import { formFieldsTable, formsTable } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 import { z } from "../../schema";
@@ -129,5 +129,48 @@ export const fieldsRouter = router({
       }
 
       return createdField;
+    }),
+
+  update: publicProcedure
+    .meta({
+      openapi: {
+        method: "PATCH",
+        path: "/forms/{formId}/fields/{id}",
+        tags: TAGS,
+      },
+    })
+    .input(
+      z.object({
+        formId: z.uuid(),
+        id: z.uuid(),
+        type: fieldTypeSchema,
+        label: z.string().trim().min(1).max(200),
+        helpText: z.string().trim().max(500).nullable().optional(),
+        required: z.boolean(),
+        settings: fieldSettingsSchema.default({}),
+      }),
+    )
+    .output(fieldOutputSchema)
+    .mutation(async ({ input }) => {
+      const [updatedField] = await db
+        .update(formFieldsTable)
+        .set({
+          type: input.type,
+          label: input.label,
+          helpText: input.helpText || null,
+          required: input.required,
+          settings: input.settings,
+        })
+        .where(and(eq(formFieldsTable.id, input.id), eq(formFieldsTable.formId, input.formId)))
+        .returning();
+
+      if (!updatedField) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Field not found",
+        });
+      }
+
+      return updatedField;
     }),
 });
