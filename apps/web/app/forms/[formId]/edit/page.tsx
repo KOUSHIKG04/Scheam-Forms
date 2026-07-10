@@ -3,6 +3,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { api } from "~/trpc/server";
 import { AddFieldButton } from "./add-field-button";
+import { FieldEditor } from "./field-editor";
 
 const fieldTypeLabels = {
   short_text: "Short text",
@@ -67,10 +68,7 @@ export default async function BuilderPage({ params }: BuilderPageProps) {
                 <span className="text-sm text-muted-foreground">{index + 1}</span>
 
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-medium">
-                    {field.label}
-                    {field.required && <span className="ml-1 text-destructive">*</span>}
-                  </h3>
+                  <FieldEditor field={field} />
 
                   <p className="mt-1 text-sm text-muted-foreground">
                     {fieldTypeLabels[field.type]}
