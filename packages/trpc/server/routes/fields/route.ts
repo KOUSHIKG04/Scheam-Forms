@@ -173,4 +173,35 @@ export const fieldsRouter = router({
 
       return updatedField;
     }),
+
+  remove: publicProcedure
+    .meta({
+      openapi: {
+        method: "DELETE",
+        path: "/forms/{formId}/fields/{id}",
+        tags: TAGS,
+      },
+    })
+    .input(
+      z.object({
+        formId: z.uuid(),
+        id: z.uuid(),
+      }),
+    )
+    .output(z.object({ id: z.uuid() }))
+    .mutation(async ({ input }) => {
+      const [deletedField] = await db
+        .delete(formFieldsTable)
+        .where(and(eq(formFieldsTable.id, input.id), eq(formFieldsTable.formId, input.formId)))
+        .returning({ id: formFieldsTable.id });
+
+      if (!deletedField) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Field not found",
+        });
+      }
+
+      return deletedField;
+    }),
 });

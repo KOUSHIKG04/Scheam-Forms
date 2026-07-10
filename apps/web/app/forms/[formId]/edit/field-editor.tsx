@@ -3,9 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { RouterOutputs } from "@repo/trpc/client";
-import { SaveIcon } from "lucide-react";
+import { SaveIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
@@ -17,6 +16,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "~/components/ui/alert-dialog";
+import { Button, buttonVariants } from "~/components/ui/button";
 
 type Field = RouterOutputs["fields"]["listByForm"][number];
 
@@ -45,6 +56,14 @@ export function FieldEditor({ field }: FieldEditorProps) {
   const [type, setType] = useState<FieldType>(field.type);
   const [helpText, setHelpText] = useState(field.helpText ?? "");
   const [placeholder, setPlaceholder] = useState(field.settings.placeholder ?? "");
+  const [minLength, setMinLength] = useState(String(field.settings.minLength ?? ""));
+  const [maxLength, setMaxLength] = useState(String(field.settings.maxLength ?? ""));
+  const [min, setMin] = useState(String(field.settings.min ?? ""));
+  const [max, setMax] = useState(String(field.settings.max ?? ""));
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+
+  const supportsLength = type === "short_text" || type === "long_text";
+  const supportsNumberRange = type === "number";
 
   const updateField = trpc.fields.update.useMutation({
     onSuccess(updatedField) {
@@ -61,6 +80,20 @@ export function FieldEditor({ field }: FieldEditorProps) {
     },
   });
 
+  const removeField = trpc.fields.remove.useMutation({
+    onSuccess() {
+      setDeleteDialogOpen(false);
+      toast.success("Field deleted");
+      router.refresh();
+    },
+    onError(error) {
+      toast.error(error.message);
+    },
+  });
+
+  function optionalNumber(value: string) {
+    return value.trim() === "" ? undefined : Number(value);
+  }
   const supportsPlaceholder = type !== "single_select" && type !== "multi_select";
 
   const hasChanges =
@@ -78,6 +111,15 @@ export function FieldEditor({ field }: FieldEditorProps) {
       return;
     }
 
+    const nextSettings = {
+      ...field.settings,
+      placeholder: supportsPlaceholder ? placeholder.trim() || undefined : undefined,
+      minLength: supportsLength ? optionalNumber(minLength) : undefined,
+      maxLength: supportsLength ? optionalNumber(maxLength) : undefined,
+      min: supportsNumberRange ? optionalNumber(min) : undefined,
+      max: supportsNumberRange ? optionalNumber(max) : undefined,
+    };
+
     updateField.mutate({
       id: field.id,
       formId: field.formId,
@@ -85,10 +127,7 @@ export function FieldEditor({ field }: FieldEditorProps) {
       label: trimmedLabel,
       helpText: helpText.trim() || null,
       required,
-      settings: {
-        ...field.settings,
-        placeholder: supportsPlaceholder ? placeholder.trim() || undefined : undefined,
-      },
+      settings: nextSettings,
     });
   }
 
@@ -132,11 +171,95 @@ export function FieldEditor({ field }: FieldEditorProps) {
         />
       )}
 
+      {supportsLength && (
+        <div className="grid grid-cols-2 gap-3">
+          <Input
+            type="number"
+            min={0}
+            value={minLength}
+            onChange={(event) => setMinLength(event.target.value)}
+            placeholder="Minimum length"
+          />
+          <Input
+            type="number"
+            min={1}
+            value={maxLength}
+            onChange={(event) => setMaxLength(event.target.value)}
+            placeholder="Maximum length"
+          />
+        </div>
+      )}
+
+      {supportsNumberRange && (
+        <div className="grid grid-cols-2 gap-3">
+          <Input
+            type="number"
+            value={min}
+            onChange={(event) => setMin(event.target.value)}
+            placeholder="Minimum value"
+          />
+          <Input
+            type="number"
+            value={max}
+            onChange={(event) => setMax(event.target.value)}
+            placeholder="Maximum value"
+          />
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-4">
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={required} onCheckedChange={setRequired} />
           Required
         </label>
+
+        <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+          <AlertDialogTrigger asChild>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="destructive"
+              title="Delete field"
+              disabled={removeField.isPending}
+            >
+              <Trash2Icon />
+              <span className="sr-only">Delete field</span>
+            </Button>
+          </AlertDialogTrigger>
+
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete this field?</AlertDialogTitle>
+
+              <AlertDialogDescription>
+                This will permanently remove “{field.label}” from the form. This action cannot be
+                undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={removeField.isPending}>Cancel</AlertDialogCancel>
+
+              <AlertDialogAction
+                className={buttonVariants({
+                  variant: "destructive",
+                })}
+                disabled={removeField.isPending}
+                onClick={(event) => {
+                  event.preventDefault();
+
+                  removeField.mutate({
+                    id: field.id,
+                    formId: field.formId,
+                  });
+                }}
+              >
+                {removeField.isPending && <Spinner />}
+                {removeField.isPending ? "Deleting..." : "Delete"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         <Button
           type="button"
