@@ -4,6 +4,7 @@ import { Button } from "~/components/ui/button";
 import { api } from "~/trpc/server";
 import { AddFieldButton } from "./add-field-button";
 import { FieldEditor } from "./field-editor";
+import { PublishFormButton } from "./publish-form-button";
 
 const fieldTypeLabels = {
   short_text: "Short text",
@@ -45,8 +46,10 @@ export default async function BuilderPage({ params }: BuilderPageProps) {
               {form.description || "No description"}
             </p>
           </div>
-
-          <span className="rounded-md border px-2 py-1 text-xs capitalize">{form.status}</span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-md border px-2 py-1 text-xs capitalize">{form.status}</span>
+            {form.status === "draft" && <PublishFormButton formId={formId} />}
+          </div>
         </div>
       </header>
 

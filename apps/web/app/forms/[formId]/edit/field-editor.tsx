@@ -139,16 +139,16 @@ export function FieldEditor({ field }: FieldEditorProps) {
     max !== String(field.settings.max ?? "") ||
     JSON.stringify(options) !== JSON.stringify(field.settings.options ?? []);
 
-  if (supportsOptions && (options.length < 2 || options.some((option) => !option.label.trim()))) {
-    toast.error("Select fields need at least two valid options");
-    return;
-  }
-
   function handleSave() {
     const trimmedLabel = label.trim();
 
     if (!trimmedLabel) {
       toast.error("Field label is required");
+      return;
+    }
+
+    if (supportsOptions && (options.length < 2 || options.some((option) => !option.label.trim()))) {
+      toast.error("Select fields need at least two valid options");
       return;
     }
 
@@ -312,7 +312,7 @@ export function FieldEditor({ field }: FieldEditorProps) {
               <AlertDialogTitle>Delete this field?</AlertDialogTitle>
 
               <AlertDialogDescription>
-                This will permanently remove "{field.label}" from the form.
+                This will permanently remove `&quot;`{field.label}`&quot;` from the form.
               </AlertDialogDescription>
             </AlertDialogHeader>
 

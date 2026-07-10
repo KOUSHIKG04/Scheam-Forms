@@ -110,4 +110,35 @@ export const formsRouter = router({
 
       return form;
     }),
+
+  publish: publicProcedure
+    .input(
+      z.object({
+        id: z.uuid(),
+      }),
+    )
+    .output(formOutputSchema)
+    .mutation(async ({ input }) => {
+      const [publishedForm] = await db
+        .update(formsTable)
+        .set({
+          status: "published",
+        })
+        .where(eq(formsTable.id, input.id))
+        .returning({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+        });
+
+      if (!publishedForm) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Form not found",
+        });
+      }
+
+      return publishedForm;
+    }),
 });
