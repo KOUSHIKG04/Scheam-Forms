@@ -15,6 +15,13 @@
       "when": 1783664441385,
       "tag": "0001_normal_stellaris",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1783683438884,
+      "tag": "0002_easy_giant_man",
+      "breakpoints": true
     }
   ]
 }

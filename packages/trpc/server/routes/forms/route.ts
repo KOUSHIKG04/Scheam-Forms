@@ -1,4 +1,4 @@
-import { db, desc } from "@repo/database";
+import { db, desc, eq } from "@repo/database";
 import { formsTable } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 import { z, zodUndefinedModel } from "../../schema";
@@ -73,5 +73,41 @@ export const formsRouter = router({
       }
 
       return createdForm;
+    }),
+
+  getById: publicProcedure
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/forms/{id}",
+        tags: TAGS,
+      },
+    })
+    .input(
+      z.object({
+        id: z.uuid(),
+      }),
+    )
+    .output(formOutputSchema)
+    .query(async ({ input }) => {
+      const [form] = await db
+        .select({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+        })
+        .from(formsTable)
+        .where(eq(formsTable.id, input.id))
+        .limit(1);
+
+      if (!form) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Form not found",
+        });
+      }
+
+      return form;
     }),
 });
