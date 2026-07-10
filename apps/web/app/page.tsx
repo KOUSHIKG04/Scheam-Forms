@@ -19,11 +19,15 @@ export default async function Home() {
             </Link>
           </Button>
         </div>
+
+        <div></div>
         <h2>Server Status: {status}</h2>
         <div>
           {forms.map((form) => (
             <div key={form.id}>
-              <h2>{form.title}</h2>
+              <Link href={`/forms/${form.id}/edit`} className="font-medium">
+                {form.title}
+              </Link>
               <p>{form.description}</p>
               <span>{form.status}</span>
             </div>

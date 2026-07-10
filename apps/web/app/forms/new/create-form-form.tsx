@@ -45,7 +45,7 @@ export function CreateFormForm() {
   const createForm = trpc.forms.create.useMutation({
     onSuccess(createdForm) {
       toast.success(`"${createdForm.title}" was created`);
-      router.push("/");
+      router.push(`/forms/${createdForm.id}/edit`);
       router.refresh();
     },
     onError(error) {
