@@ -25,12 +25,26 @@ const fieldSettingsSchema = z.object({
     .array(
       z.object({
         id: z.string(),
-        label: z.string(),
-        value: z.string(),
+        label: z.string().trim().min(1).max(100),
+        value: z.string().min(1),
       }),
     )
     .optional(),
 });
+
+function validateSelectOptions(
+  type: z.infer<typeof fieldTypeSchema>,
+  settings: z.infer<typeof fieldSettingsSchema>,
+) {
+  const isSelect = type === "single_select" || type === "multi_select";
+
+  if (isSelect && (settings.options?.length ?? 0) < 2) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Select fields require at least two options",
+    });
+  }
+}
 
 const fieldOutputSchema = z.object({
   id: z.uuid(),
@@ -86,6 +100,7 @@ export const fieldsRouter = router({
     )
     .output(fieldOutputSchema)
     .mutation(async ({ input }) => {
+      validateSelectOptions(input.type, input.settings);
       const [parentForm] = await db
         .select({ id: formsTable.id })
         .from(formsTable)
@@ -152,6 +167,7 @@ export const fieldsRouter = router({
     )
     .output(fieldOutputSchema)
     .mutation(async ({ input }) => {
+      validateSelectOptions(input.type, input.settings);
       const [updatedField] = await db
         .update(formFieldsTable)
         .set({

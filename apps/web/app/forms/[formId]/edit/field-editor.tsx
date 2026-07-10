@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { RouterOutputs } from "@repo/trpc/client";
-import { SaveIcon, Trash2Icon } from "lucide-react";
+import { PlusIcon, SaveIcon, Trash2Icon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
@@ -36,6 +36,7 @@ type FieldEditorProps = {
 };
 
 type FieldType = Field["type"];
+type FieldOption = NonNullable<Field["settings"]["options"]>[number];
 
 const fieldTypeOptions: Array<{
   value: FieldType;
@@ -61,9 +62,12 @@ export function FieldEditor({ field }: FieldEditorProps) {
   const [min, setMin] = useState(String(field.settings.min ?? ""));
   const [max, setMax] = useState(String(field.settings.max ?? ""));
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [options, setOptions] = useState<FieldOption[]>(field.settings.options ?? []);
 
   const supportsLength = type === "short_text" || type === "long_text";
   const supportsNumberRange = type === "number";
+  const supportsPlaceholder = type !== "single_select" && type !== "multi_select";
+  const supportsOptions = type === "single_select" || type === "multi_select";
 
   const updateField = trpc.fields.update.useMutation({
     onSuccess(updatedField) {
@@ -72,6 +76,11 @@ export function FieldEditor({ field }: FieldEditorProps) {
       setType(updatedField.type);
       setHelpText(updatedField.helpText ?? "");
       setPlaceholder(updatedField.settings.placeholder ?? "");
+      setMinLength(String(updatedField.settings.minLength ?? ""));
+      setMaxLength(String(updatedField.settings.maxLength ?? ""));
+      setMin(String(updatedField.settings.min ?? ""));
+      setMax(String(updatedField.settings.max ?? ""));
+      setOptions(updatedField.settings.options ?? []);
       toast.success("Field updated");
       router.refresh();
     },
@@ -94,14 +103,46 @@ export function FieldEditor({ field }: FieldEditorProps) {
   function optionalNumber(value: string) {
     return value.trim() === "" ? undefined : Number(value);
   }
-  const supportsPlaceholder = type !== "single_select" && type !== "multi_select";
+
+  function addOption() {
+    const id = crypto.randomUUID();
+
+    setOptions((current) => [
+      ...current,
+      {
+        id,
+        value: id,
+        label: `Option ${current.length + 1}`,
+      },
+    ]);
+  }
+
+  function updateOption(id: string, label: string) {
+    setOptions((current) =>
+      current.map((option) => (option.id === id ? { ...option, label } : option)),
+    );
+  }
+
+  function removeOption(id: string) {
+    setOptions((current) => current.filter((option) => option.id !== id));
+  }
 
   const hasChanges =
     label.trim() !== field.label ||
     required !== field.required ||
     type !== field.type ||
     helpText.trim() !== (field.helpText ?? "") ||
-    placeholder.trim() !== (field.settings.placeholder ?? "");
+    placeholder.trim() !== (field.settings.placeholder ?? "") ||
+    minLength !== String(field.settings.minLength ?? "") ||
+    maxLength !== String(field.settings.maxLength ?? "") ||
+    min !== String(field.settings.min ?? "") ||
+    max !== String(field.settings.max ?? "") ||
+    JSON.stringify(options) !== JSON.stringify(field.settings.options ?? []);
+
+  if (supportsOptions && (options.length < 2 || options.some((option) => !option.label.trim()))) {
+    toast.error("Select fields need at least two valid options");
+    return;
+  }
 
   function handleSave() {
     const trimmedLabel = label.trim();
@@ -118,6 +159,12 @@ export function FieldEditor({ field }: FieldEditorProps) {
       maxLength: supportsLength ? optionalNumber(maxLength) : undefined,
       min: supportsNumberRange ? optionalNumber(min) : undefined,
       max: supportsNumberRange ? optionalNumber(max) : undefined,
+      options: supportsOptions
+        ? options.map((option) => ({
+            ...option,
+            label: option.label.trim(),
+          }))
+        : undefined,
     };
 
     updateField.mutate({
@@ -207,6 +254,39 @@ export function FieldEditor({ field }: FieldEditorProps) {
         </div>
       )}
 
+      {supportsOptions && (
+        <div className="space-y-3 rounded-md border p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium">Options</span>
+
+            <Button type="button" size="sm" variant="outline" onClick={addOption}>
+              <PlusIcon />
+              Add option
+            </Button>
+          </div>
+
+          {options.map((option) => (
+            <div key={option.id} className="flex gap-2">
+              <Input
+                value={option.label}
+                onChange={(event) => updateOption(option.id, event.target.value)}
+                placeholder="Option label"
+              />
+
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                title="Remove option"
+                onClick={() => removeOption(option.id)}
+              >
+                <XIcon />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-4">
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={required} onCheckedChange={setRequired} />
@@ -232,8 +312,7 @@ export function FieldEditor({ field }: FieldEditorProps) {
               <AlertDialogTitle>Delete this field?</AlertDialogTitle>
 
               <AlertDialogDescription>
-                This will permanently remove “{field.label}” from the form. This action cannot be
-                undone.
+                This will permanently remove "{field.label}" from the form.
               </AlertDialogDescription>
             </AlertDialogHeader>
 
