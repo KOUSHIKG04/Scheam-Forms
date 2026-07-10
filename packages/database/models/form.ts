@@ -1,0 +1,21 @@
+import { pgEnum, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+
+export const formStatusEnum = pgEnum("form_status", ["draft", "published"]);
+
+export const formsTable = pgTable("forms", {
+  id: uuid("id").primaryKey().defaultRandom(),
+
+  title: varchar("title", { length: 120 }).notNull(),
+  description: text("description").notNull().default(""),
+
+  status: formStatusEnum("status").notNull().default("draft"),
+
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at")
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export type SelectForm = typeof formsTable.$inferSelect;
+export type InsertForm = typeof formsTable.$inferInsert;
