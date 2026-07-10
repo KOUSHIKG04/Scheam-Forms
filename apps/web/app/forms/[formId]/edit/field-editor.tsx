@@ -43,12 +43,16 @@ export function FieldEditor({ field }: FieldEditorProps) {
   const [label, setLabel] = useState(field.label);
   const [required, setRequired] = useState(field.required);
   const [type, setType] = useState<FieldType>(field.type);
+  const [helpText, setHelpText] = useState(field.helpText ?? "");
+  const [placeholder, setPlaceholder] = useState(field.settings.placeholder ?? "");
 
   const updateField = trpc.fields.update.useMutation({
     onSuccess(updatedField) {
       setLabel(updatedField.label);
       setRequired(updatedField.required);
       setType(updatedField.type);
+      setHelpText(updatedField.helpText ?? "");
+      setPlaceholder(updatedField.settings.placeholder ?? "");
       toast.success("Field updated");
       router.refresh();
     },
@@ -57,8 +61,14 @@ export function FieldEditor({ field }: FieldEditorProps) {
     },
   });
 
+  const supportsPlaceholder = type !== "single_select" && type !== "multi_select";
+
   const hasChanges =
-    label.trim() !== field.label || required !== field.required || type !== field.type;
+    label.trim() !== field.label ||
+    required !== field.required ||
+    type !== field.type ||
+    helpText.trim() !== (field.helpText ?? "") ||
+    placeholder.trim() !== (field.settings.placeholder ?? "");
 
   function handleSave() {
     const trimmedLabel = label.trim();
@@ -73,9 +83,12 @@ export function FieldEditor({ field }: FieldEditorProps) {
       formId: field.formId,
       type,
       label: trimmedLabel,
-      helpText: field.helpText,
+      helpText: helpText.trim() || null,
       required,
-      settings: field.settings,
+      settings: {
+        ...field.settings,
+        placeholder: supportsPlaceholder ? placeholder.trim() || undefined : undefined,
+      },
     });
   }
 
@@ -101,6 +114,23 @@ export function FieldEditor({ field }: FieldEditorProps) {
           ))}
         </SelectContent>
       </Select>
+
+      <Input
+        value={helpText}
+        onChange={(event) => setHelpText(event.target.value)}
+        placeholder="Help text (optional)"
+        aria-label="Help text"
+        maxLength={500}
+      />
+
+      {supportsPlaceholder && (
+        <Input
+          value={placeholder}
+          onChange={(event) => setPlaceholder(event.target.value)}
+          placeholder="Answer placeholder"
+          aria-label="Answer placeholder"
+        />
+      )}
 
       <div className="flex items-center justify-between gap-4">
         <label className="flex items-center gap-2 text-sm">
