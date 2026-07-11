@@ -2,7 +2,7 @@ import { and, asc, db, desc, eq } from "@repo/database";
 import { formFieldsTable, formsTable } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 import { z } from "../../schema";
-import { publicProcedure, router } from "../../trpc";
+import { protectedProcedure, publicProcedure, router } from "../../trpc";
 
 const TAGS = ["Fields"];
 
@@ -57,8 +57,20 @@ const fieldOutputSchema = z.object({
   settings: fieldSettingsSchema,
 });
 
+async function assertOwnedForm(formId: string, userId: string) {
+  const [form] = await db
+    .select({ id: formsTable.id })
+    .from(formsTable)
+    .where(and(eq(formsTable.id, formId), eq(formsTable.ownerId, userId)))
+    .limit(1);
+
+  if (!form) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Form not found" });
+  }
+}
+
 export const fieldsRouter = router({
-  listByForm: publicProcedure
+  listByForm: protectedProcedure
     .meta({
       openapi: {
         method: "GET",
@@ -72,7 +84,8 @@ export const fieldsRouter = router({
       }),
     )
     .output(z.array(fieldOutputSchema))
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
+      await assertOwnedForm(input.formId, ctx.user.id);
       return db
         .select()
         .from(formFieldsTable)
@@ -80,7 +93,28 @@ export const fieldsRouter = router({
         .orderBy(asc(formFieldsTable.position));
     }),
 
-  create: publicProcedure
+  listPublicByForm: publicProcedure
+    .input(z.object({ formId: z.uuid() }))
+    .output(z.array(fieldOutputSchema))
+    .query(async ({ input }) => {
+      const [form] = await db
+        .select({ id: formsTable.id })
+        .from(formsTable)
+        .where(and(eq(formsTable.id, input.formId), eq(formsTable.status, "published")))
+        .limit(1);
+
+      if (!form) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Form not found" });
+      }
+
+      return db
+        .select()
+        .from(formFieldsTable)
+        .where(eq(formFieldsTable.formId, input.formId))
+        .orderBy(asc(formFieldsTable.position));
+    }),
+
+  create: protectedProcedure
     .meta({
       openapi: {
         method: "POST",
@@ -99,20 +133,9 @@ export const fieldsRouter = router({
       }),
     )
     .output(fieldOutputSchema)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       validateSelectOptions(input.type, input.settings);
-      const [parentForm] = await db
-        .select({ id: formsTable.id })
-        .from(formsTable)
-        .where(eq(formsTable.id, input.formId))
-        .limit(1);
-
-      if (!parentForm) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Form not found",
-        });
-      }
+      await assertOwnedForm(input.formId, ctx.user.id);
 
       const [lastField] = await db
         .select({ position: formFieldsTable.position })
@@ -146,7 +169,7 @@ export const fieldsRouter = router({
       return createdField;
     }),
 
-  update: publicProcedure
+  update: protectedProcedure
     .meta({
       openapi: {
         method: "PATCH",
@@ -166,8 +189,9 @@ export const fieldsRouter = router({
       }),
     )
     .output(fieldOutputSchema)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       validateSelectOptions(input.type, input.settings);
+      await assertOwnedForm(input.formId, ctx.user.id);
       const [updatedField] = await db
         .update(formFieldsTable)
         .set({
@@ -190,7 +214,7 @@ export const fieldsRouter = router({
       return updatedField;
     }),
 
-  remove: publicProcedure
+  remove: protectedProcedure
     .meta({
       openapi: {
         method: "DELETE",
@@ -205,7 +229,8 @@ export const fieldsRouter = router({
       }),
     )
     .output(z.object({ id: z.uuid() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      await assertOwnedForm(input.formId, ctx.user.id);
       const [deletedField] = await db
         .delete(formFieldsTable)
         .where(and(eq(formFieldsTable.id, input.id), eq(formFieldsTable.formId, input.formId)))
