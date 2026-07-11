@@ -1,56 +1,144 @@
-import { z } from "../../schema";
+import { db, desc, eq } from "@repo/database";
+import { formsTable } from "@repo/database/schema";
+import { TRPCError } from "@trpc/server";
+import { z, zodUndefinedModel } from "../../schema";
 import { publicProcedure, router } from "../../trpc";
 
-const forms = [
-  {
-    id: "form_1",
-    title: "Startup Feedback Form",
-    description: "Collect product feedback from early users.",
-    status: "draft",
-  },
-];
+const formOutputSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  description: z.string(),
+  status: z.enum(["draft", "published"]),
+});
+
+const TAGS = ["Forms"];
 
 export const formsRouter = router({
   list: publicProcedure
-    .input(z.undefined())
-    .output(
-      z.array(
-        z.object({
-          id: z.string(),
-          title: z.string(),
-          description: z.string(),
-          status: z.string(),
-        }),
-      ),
-    )
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/forms",
+        tags: TAGS,
+      },
+    })
+    .input(zodUndefinedModel)
+    .output(z.array(formOutputSchema))
     .query(async () => {
-      return forms;
+      return db
+        .select({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+        })
+        .from(formsTable)
+        .orderBy(desc(formsTable.createdAt));
     }),
 
   create: publicProcedure
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/forms",
+        tags: TAGS,
+      },
+    })
     .input(
       z.object({
-        title: z.string().min(3),
-        description: z.string().optional(),
+        title: z.string().trim().min(3).max(120),
+        description: z.string().trim().max(2000).optional(),
       }),
     )
-    .output(
-      z.object({
-        id: z.string(),
-        title: z.string(),
-        description: z.string(),
-        status: z.string(),
-      }),
-    )
+    .output(formOutputSchema)
     .mutation(async ({ input }) => {
-      const form = {
-        id: `form_${forms.length + 1}`,
-        title: input.title,
-        description: input.description ?? "",
-        status: "draft",
-      };
+      const [createdForm] = await db
+        .insert(formsTable)
+        .values({
+          title: input.title,
+          description: input.description ?? "",
+        })
+        .returning({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+        });
 
-      forms.push(form);
+      if (!createdForm) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to create form",
+        });
+      }
+
+      return createdForm;
+    }),
+
+  getById: publicProcedure
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/forms/{id}",
+        tags: TAGS,
+      },
+    })
+    .input(
+      z.object({
+        id: z.uuid(),
+      }),
+    )
+    .output(formOutputSchema)
+    .query(async ({ input }) => {
+      const [form] = await db
+        .select({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+        })
+        .from(formsTable)
+        .where(eq(formsTable.id, input.id))
+        .limit(1);
+
+      if (!form) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Form not found",
+        });
+      }
+
       return form;
+    }),
+
+  publish: publicProcedure
+    .input(
+      z.object({
+        id: z.uuid(),
+      }),
+    )
+    .output(formOutputSchema)
+    .mutation(async ({ input }) => {
+      const [publishedForm] = await db
+        .update(formsTable)
+        .set({
+          status: "published",
+        })
+        .where(eq(formsTable.id, input.id))
+        .returning({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+        });
+
+      if (!publishedForm) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Form not found",
+        });
+      }
+
+      return publishedForm;
     }),
 });

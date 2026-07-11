@@ -9,12 +9,13 @@ const getPath = generatePath("/authentication");
 
 export const authRouter = router({
   getSupportedAuthenticationProviders: publicProcedure
-    .meta({ openapi: 
-      { 
-        method: "GET", 
-        path: getPath("/supported-providers"), 
-        tags: TAGS 
-      } })
+    .meta({
+      openapi: {
+        method: "GET",
+        path: getPath("/supported-providers"),
+        tags: TAGS,
+      },
+    })
     .input(zodUndefinedModel)
     .output(z.readonly(z.array(getAuthenticationMethodOutputSchema)))
     .query(async () => {

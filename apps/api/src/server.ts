@@ -1,29 +1,26 @@
 import express from "express";
-import { logger } from "@repo/logger";
 import cors from "cors";
-
 import * as trpcExpress from "@trpc/server/adapters/express";
 import { generateOpenApiDocument, createOpenApiExpressMiddleware } from "trpc-to-openapi";
 import { apiReference } from "@scalar/express-api-reference";
-
 import { serverRouter, createContext } from "@repo/trpc/server";
-
+import { logger } from "@repo/logger";
 import { env } from "./env";
 
 export const app = express();
+
 const openApiDocument = generateOpenApiDocument(serverRouter, {
   title: "Schema Forms",
   version: "1.0.0",
   baseUrl: env.BASE_URL.concat("/api"),
 });
 
-if (env.NODE_ENV !== "prod") {
-  app.use(
-    cors({
-      origin: "*",
-    }),
-  );
-}
+app.use(
+  cors({
+    origin: env.WEB_URL,
+    credentials: true,
+  }),
+);
 
 app.use(express.json());
 
