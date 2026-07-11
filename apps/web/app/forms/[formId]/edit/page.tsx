@@ -47,7 +47,13 @@ export default async function BuilderPage({ params }: BuilderPageProps) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="rounded-md border px-2 py-1 text-xs capitalize">{form.status}</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" asChild>
+                <Link href={`/forms/${formId}/analytics`}>Analytics</Link>
+              </Button>
+
+              <span className="rounded-md border px-2 py-1 text-xs capitalize">{form.status}</span>
+            </div>{" "}
             {form.status === "draft" && <PublishFormButton formId={formId} />}
           </div>
         </div>
