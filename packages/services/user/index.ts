@@ -13,9 +13,7 @@ class UserService {
     const isGoogleConfigured = !!(env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET);
 
     if (isGoogleConfigured) {
-      const url = googleOAuth2Client.generateAuthUrl({
-        scope: ["openid", "email", "profile"],
-      });
+      const url = new URL("/auth/google", env.GOOGLE_OAUTH_REDIRECT_URI).toString();
       supportedAuthenticationProviders.push({
         provider: "GOOGLE_OAUTH",
         displayName: "Google",
@@ -25,6 +23,13 @@ class UserService {
     }
 
     return supportedAuthenticationProviders;
+  }
+
+  public getGoogleAuthorizationUrl(state: string) {
+    return googleOAuth2Client.generateAuthUrl({
+      scope: ["openid", "email", "profile"],
+      state,
+    });
   }
 
   public async authenticateWithGoogle(code: string) {

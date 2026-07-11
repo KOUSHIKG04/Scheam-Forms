@@ -1,4 +1,4 @@
-import { index, jsonb, pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, pgTable, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { formFieldsTable } from "./form-fields";
 import { formsTable } from "./form";
 
@@ -35,5 +35,6 @@ export const formResponseAnswersTable = pgTable(
   (table) => [
     index("form_response_answers_response_id_idx").on(table.responseId),
     index("form_response_answers_field_id_idx").on(table.fieldId),
+    uniqueIndex("form_response_answers_response_field_unique").on(table.responseId, table.fieldId),
   ],
 );

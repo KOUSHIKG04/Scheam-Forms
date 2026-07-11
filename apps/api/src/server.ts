@@ -5,8 +5,12 @@ import { generateOpenApiDocument, createOpenApiExpressMiddleware } from "trpc-to
 import { apiReference } from "@scalar/express-api-reference";
 import { serverRouter, createContext } from "@repo/trpc/server";
 import {
+  beginGoogleOAuth,
   completeGoogleOAuth,
   endSession,
+  isValidOAuthState,
+  OAUTH_STATE_COOKIE,
+  readOAuthStateCookie,
   readSessionCookie,
   SESSION_COOKIE,
 } from "@repo/trpc/server/auth-http";
@@ -30,12 +34,33 @@ app.use(
 
 app.use(express.json());
 
+app.get("/auth/google", (_req, res) => {
+  const { state, authUrl } = beginGoogleOAuth();
+  res.cookie(OAUTH_STATE_COOKIE, state, {
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 10 * 60 * 1000,
+    path: "/auth/google/callback",
+  });
+  return res.redirect(authUrl);
+});
+
 app.get("/auth/google/callback", async (req, res) => {
   const code = typeof req.query.code === "string" ? req.query.code : undefined;
+  const state = typeof req.query.state === "string" ? req.query.state : undefined;
   const providerError = typeof req.query.error === "string" ? req.query.error : undefined;
+  const expectedState = readOAuthStateCookie(req.headers.cookie);
 
-  if (!code || providerError) {
-    const reason = providerError ?? "missing_code";
+  res.clearCookie(OAUTH_STATE_COOKIE, {
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/auth/google/callback",
+  });
+
+  if (!isValidOAuthState(expectedState, state) || !code || providerError) {
+    const reason = providerError ?? (!code ? "missing_code" : "invalid_state");
     return res.redirect(`${env.WEB_URL}/?authError=${encodeURIComponent(reason)}`);
   }
 
@@ -43,7 +68,7 @@ app.get("/auth/google/callback", async (req, res) => {
     const session = await completeGoogleOAuth(code);
     res.cookie(SESSION_COOKIE, session.token, {
       httpOnly: true,
-      secure: env.NODE_ENV === "prod",
+      secure: env.NODE_ENV === "production",
       sameSite: "lax",
       expires: session.expiresAt,
       path: "/",
@@ -59,7 +84,7 @@ app.post("/auth/logout", async (req, res) => {
   await endSession(readSessionCookie(req.headers.cookie));
   res.clearCookie(SESSION_COOKIE, {
     httpOnly: true,
-    secure: env.NODE_ENV === "prod",
+    secure: env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
   });
