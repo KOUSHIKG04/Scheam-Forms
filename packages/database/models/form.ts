@@ -24,6 +24,3 @@ export const formsTable = pgTable(
   },
   (table) => [index("forms_owner_id_idx").on(table.ownerId)],
 );
-
-export type SelectForm = typeof formsTable.$inferSelect;
-export type InsertForm = typeof formsTable.$inferInsert;

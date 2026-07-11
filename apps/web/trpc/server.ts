@@ -12,7 +12,3 @@ const forwardedHeaders = async (): Promise<Record<string, string>> => {
 export const api = createTRPCProxyClient<ServerRouter>({
   links: [createTRPCHttpBatchClientClient({ headers: forwardedHeaders })],
 });
-
-export const apiStreaming = createTRPCProxyClient<ServerRouter>({
-  links: [createTRPCHttpBatchClientClient({ enableStreaming: true, headers: forwardedHeaders })],
-});
