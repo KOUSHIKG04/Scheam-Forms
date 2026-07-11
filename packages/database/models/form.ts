@@ -1,9 +1,13 @@
 import { pgEnum, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { usersTable } from "./user";
 
 export const formStatusEnum = pgEnum("form_status", ["draft", "published"]);
 
 export const formsTable = pgTable("forms", {
   id: uuid("id").primaryKey().defaultRandom(),
+  ownerId: uuid("owner_id")
+    .notNull()
+    .references(() => usersTable.id, { onDelete: "cascade" }),
 
   title: varchar("title", { length: 120 }).notNull(),
   description: text("description").notNull().default(""),

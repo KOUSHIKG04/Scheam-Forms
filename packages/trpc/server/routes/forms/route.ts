@@ -2,7 +2,7 @@ import { db, desc, eq } from "@repo/database";
 import { formsTable } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 import { z, zodUndefinedModel } from "../../schema";
-import { publicProcedure, router } from "../../trpc";
+import { protectedProcedure, publicProcedure, router } from "../../trpc";
 
 const formOutputSchema = z.object({
   id: z.uuid(),
@@ -36,7 +36,7 @@ export const formsRouter = router({
         .orderBy(desc(formsTable.createdAt));
     }),
 
-  create: publicProcedure
+  create: protectedProcedure
     .meta({
       openapi: {
         method: "POST",
@@ -51,10 +51,11 @@ export const formsRouter = router({
       }),
     )
     .output(formOutputSchema)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const [createdForm] = await db
         .insert(formsTable)
         .values({
+          ownerId: ctx.user.id,
           title: input.title,
           description: input.description ?? "",
         })
