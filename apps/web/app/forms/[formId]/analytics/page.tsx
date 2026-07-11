@@ -4,6 +4,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Progress } from "~/components/ui/progress";
 import { api } from "~/trpc/server";
+import { requireUser } from "~/lib/auth";
 
 type AnalyticsPageProps = {
   params: Promise<{
@@ -21,6 +22,7 @@ const fieldTypeLabels = {
 } as const;
 
 export default async function AnalyticsPage({ params }: AnalyticsPageProps) {
+  await requireUser();
   const { formId } = await params;
 
   const [form, summary] = await Promise.all([

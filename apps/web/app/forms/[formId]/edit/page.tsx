@@ -5,6 +5,7 @@ import { api } from "~/trpc/server";
 import { AddFieldButton } from "./add-field-button";
 import { FieldEditor } from "./field-editor";
 import { PublishFormButton } from "./publish-form-button";
+import { requireUser } from "~/lib/auth";
 
 const fieldTypeLabels = {
   short_text: "Short text",
@@ -22,6 +23,7 @@ type BuilderPageProps = {
 };
 
 export default async function BuilderPage({ params }: BuilderPageProps) {
+  await requireUser();
   const { formId } = await params;
 
   const [form, fields] = await Promise.all([
