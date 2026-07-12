@@ -67,4 +67,3 @@ export const formFieldsTable = pgTable(
 );
 
 export type SelectFormField = typeof formFieldsTable.$inferSelect;
-export type InsertFormField = typeof formFieldsTable.$inferInsert;

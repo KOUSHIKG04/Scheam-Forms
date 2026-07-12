@@ -1,0 +1,1 @@
+CREATE INDEX "forms_owner_id_idx" ON "forms" USING btree ("owner_id");

@@ -5,6 +5,7 @@ import { api } from "~/trpc/server";
 import { AddFieldButton } from "./add-field-button";
 import { FieldEditor } from "./field-editor";
 import { PublishFormButton } from "./publish-form-button";
+import { requireUser } from "~/lib/auth";
 
 const fieldTypeLabels = {
   short_text: "Short text",
@@ -22,6 +23,7 @@ type BuilderPageProps = {
 };
 
 export default async function BuilderPage({ params }: BuilderPageProps) {
+  await requireUser();
   const { formId } = await params;
 
   const [form, fields] = await Promise.all([
@@ -47,7 +49,13 @@ export default async function BuilderPage({ params }: BuilderPageProps) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="rounded-md border px-2 py-1 text-xs capitalize">{form.status}</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" asChild>
+                <Link href={`/forms/${formId}/analytics`}>Analytics</Link>
+              </Button>
+
+              <span className="rounded-md border px-2 py-1 text-xs capitalize">{form.status}</span>
+            </div>{" "}
             {form.status === "draft" && <PublishFormButton formId={formId} />}
           </div>
         </div>

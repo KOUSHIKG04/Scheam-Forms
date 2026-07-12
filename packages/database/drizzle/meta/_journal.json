@@ -22,6 +22,27 @@
       "when": 1783683438884,
       "tag": "0002_easy_giant_man",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1783746429678,
+      "tag": "0003_brainy_supernaut",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1783784149540,
+      "tag": "0004_bright_gertrude_yorkes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1783784905310,
+      "tag": "0005_parallel_cannonball",
+      "breakpoints": true
     }
   ]
 }

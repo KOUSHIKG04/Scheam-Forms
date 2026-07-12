@@ -1,8 +1,8 @@
-import { db, desc, eq } from "@repo/database";
+import { and, db, desc, eq } from "@repo/database";
 import { formsTable } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 import { z, zodUndefinedModel } from "../../schema";
-import { publicProcedure, router } from "../../trpc";
+import { protectedProcedure, publicProcedure, router } from "../../trpc";
 
 const formOutputSchema = z.object({
   id: z.uuid(),
@@ -14,7 +14,7 @@ const formOutputSchema = z.object({
 const TAGS = ["Forms"];
 
 export const formsRouter = router({
-  list: publicProcedure
+  list: protectedProcedure
     .meta({
       openapi: {
         method: "GET",
@@ -24,7 +24,7 @@ export const formsRouter = router({
     })
     .input(zodUndefinedModel)
     .output(z.array(formOutputSchema))
-    .query(async () => {
+    .query(async ({ ctx }) => {
       return db
         .select({
           id: formsTable.id,
@@ -33,10 +33,11 @@ export const formsRouter = router({
           status: formsTable.status,
         })
         .from(formsTable)
+        .where(eq(formsTable.ownerId, ctx.user.id))
         .orderBy(desc(formsTable.createdAt));
     }),
 
-  create: publicProcedure
+  create: protectedProcedure
     .meta({
       openapi: {
         method: "POST",
@@ -51,10 +52,11 @@ export const formsRouter = router({
       }),
     )
     .output(formOutputSchema)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const [createdForm] = await db
         .insert(formsTable)
         .values({
+          ownerId: ctx.user.id,
           title: input.title,
           description: input.description ?? "",
         })
@@ -75,7 +77,7 @@ export const formsRouter = router({
       return createdForm;
     }),
 
-  getById: publicProcedure
+  getById: protectedProcedure
     .meta({
       openapi: {
         method: "GET",
@@ -89,7 +91,7 @@ export const formsRouter = router({
       }),
     )
     .output(formOutputSchema)
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       const [form] = await db
         .select({
           id: formsTable.id,
@@ -98,7 +100,7 @@ export const formsRouter = router({
           status: formsTable.status,
         })
         .from(formsTable)
-        .where(eq(formsTable.id, input.id))
+        .where(and(eq(formsTable.id, input.id), eq(formsTable.ownerId, ctx.user.id)))
         .limit(1);
 
       if (!form) {
@@ -111,20 +113,42 @@ export const formsRouter = router({
       return form;
     }),
 
-  publish: publicProcedure
+  getPublicById: publicProcedure
+    .input(z.object({ id: z.uuid() }))
+    .output(formOutputSchema)
+    .query(async ({ input }) => {
+      const [form] = await db
+        .select({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+        })
+        .from(formsTable)
+        .where(and(eq(formsTable.id, input.id), eq(formsTable.status, "published")))
+        .limit(1);
+
+      if (!form) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Form not found" });
+      }
+
+      return form;
+    }),
+
+  publish: protectedProcedure
     .input(
       z.object({
         id: z.uuid(),
       }),
     )
     .output(formOutputSchema)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const [publishedForm] = await db
         .update(formsTable)
         .set({
           status: "published",
         })
-        .where(eq(formsTable.id, input.id))
+        .where(and(eq(formsTable.id, input.id), eq(formsTable.ownerId, ctx.user.id)))
         .returning({
           id: formsTable.id,
           title: formsTable.title,
