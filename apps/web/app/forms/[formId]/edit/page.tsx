@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, Settings2Icon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { api } from "~/trpc/server";
 import { AddFieldButton } from "./add-field-button";
@@ -50,6 +50,12 @@ export default async function BuilderPage({ params }: BuilderPageProps) {
           </div>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-2">
+              <Button variant="outline" asChild>
+                <Link href={`/forms/${formId}/settings`}>
+                  <Settings2Icon />
+                  Settings
+                </Link>
+              </Button>
               <Button variant="outline" asChild>
                 <Link href={`/forms/${formId}/analytics`}>Analytics</Link>
               </Button>

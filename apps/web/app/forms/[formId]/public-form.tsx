@@ -22,6 +22,32 @@ type PublicFormProps = {
 
 type AnswerValue = string | number | string[] | null;
 
+function MultiSelectAnswer({
+  field,
+  value,
+  onToggle,
+}: {
+  field: Field;
+  value: AnswerValue;
+  onToggle: (value: string) => void;
+}) {
+  const selectedValues = new Set(Array.isArray(value) ? value : []);
+
+  return (
+    <div className="space-y-2">
+      {(field.settings.options ?? []).map((option) => (
+        <label key={option.id} className="flex items-center gap-2 rounded-md border p-3">
+          <Checkbox
+            checked={selectedValues.has(option.value)}
+            onCheckedChange={() => onToggle(option.value)}
+          />
+          <span className="text-sm">{option.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 export function PublicForm({ formId, fields }: PublicFormProps) {
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -147,17 +173,11 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
           )}
 
           {field.type === "multi_select" && (
-            <div className="space-y-2">
-              {(field.settings.options ?? []).map((option) => (
-                <label key={option.id} className="flex items-center gap-2 rounded-md border p-3">
-                  <Checkbox
-                    checked={((answers[field.id] as string[]) ?? []).includes(option.value)}
-                    onCheckedChange={() => toggleMultiOption(field.id, option.value)}
-                  />
-                  <span className="text-sm">{option.label}</span>
-                </label>
-              ))}
-            </div>
+            <MultiSelectAnswer
+              field={field}
+              value={answers[field.id] ?? null}
+              onToggle={(value) => toggleMultiOption(field.id, value)}
+            />
           )}
         </section>
       ))}

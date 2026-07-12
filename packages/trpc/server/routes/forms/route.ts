@@ -4,11 +4,14 @@ import { TRPCError } from "@trpc/server";
 import { z, zodUndefinedModel } from "../../schema";
 import { protectedProcedure, publicProcedure, router } from "../../trpc";
 
+const formVisibilitySchema = z.enum(["public", "unlisted"]);
+
 const formOutputSchema = z.object({
   id: z.uuid(),
   title: z.string(),
   description: z.string(),
   status: z.enum(["draft", "published"]),
+  visibility: formVisibilitySchema,
 });
 
 const TAGS = ["Forms"];
@@ -31,6 +34,7 @@ export const formsRouter = router({
           title: formsTable.title,
           description: formsTable.description,
           status: formsTable.status,
+          visibility: formsTable.visibility,
         })
         .from(formsTable)
         .where(eq(formsTable.ownerId, ctx.user.id))
@@ -49,6 +53,7 @@ export const formsRouter = router({
       z.object({
         title: z.string().trim().min(3).max(120),
         description: z.string().trim().max(2000).optional(),
+        visibility: formVisibilitySchema.default("unlisted"),
       }),
     )
     .output(formOutputSchema)
@@ -59,12 +64,14 @@ export const formsRouter = router({
           ownerId: ctx.user.id,
           title: input.title,
           description: input.description ?? "",
+          visibility: input.visibility,
         })
         .returning({
           id: formsTable.id,
           title: formsTable.title,
           description: formsTable.description,
           status: formsTable.status,
+          visibility: formsTable.visibility,
         });
 
       if (!createdForm) {
@@ -98,6 +105,7 @@ export const formsRouter = router({
           title: formsTable.title,
           description: formsTable.description,
           status: formsTable.status,
+          visibility: formsTable.visibility,
         })
         .from(formsTable)
         .where(and(eq(formsTable.id, input.id), eq(formsTable.ownerId, ctx.user.id)))
@@ -123,6 +131,7 @@ export const formsRouter = router({
           title: formsTable.title,
           description: formsTable.description,
           status: formsTable.status,
+          visibility: formsTable.visibility,
         })
         .from(formsTable)
         .where(and(eq(formsTable.id, input.id), eq(formsTable.status, "published")))
@@ -154,6 +163,7 @@ export const formsRouter = router({
           title: formsTable.title,
           description: formsTable.description,
           status: formsTable.status,
+          visibility: formsTable.visibility,
         });
 
       if (!publishedForm) {
@@ -164,5 +174,102 @@ export const formsRouter = router({
       }
 
       return publishedForm;
+    }),
+
+  update: protectedProcedure
+    .input(
+      z.object({
+        id: z.uuid(),
+        title: z.string().trim().min(3).max(120),
+        description: z.string().trim().max(2000),
+        visibility: formVisibilitySchema,
+      }),
+    )
+    .output(formOutputSchema)
+    .mutation(async ({ ctx, input }) => {
+      const [updatedForm] = await db
+        .update(formsTable)
+        .set({
+          title: input.title,
+          description: input.description,
+          visibility: input.visibility,
+        })
+        .where(and(eq(formsTable.id, input.id), eq(formsTable.ownerId, ctx.user.id)))
+        .returning({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+          visibility: formsTable.visibility,
+        });
+
+      if (!updatedForm) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Form not found",
+        });
+      }
+
+      return updatedForm;
+    }),
+
+  unpublish: protectedProcedure
+    .input(z.object({ id: z.uuid() }))
+    .output(formOutputSchema)
+    .mutation(async ({ ctx, input }) => {
+      const [form] = await db
+        .update(formsTable)
+        .set({ status: "draft" })
+        .where(and(eq(formsTable.id, input.id), eq(formsTable.ownerId, ctx.user.id)))
+        .returning({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+          visibility: formsTable.visibility,
+        });
+
+      if (!form) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Form not found",
+        });
+      }
+
+      return form;
+    }),
+  remove: protectedProcedure
+    .input(z.object({ id: z.uuid() }))
+    .output(z.object({ id: z.uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const [deletedForm] = await db
+        .delete(formsTable)
+        .where(and(eq(formsTable.id, input.id), eq(formsTable.ownerId, ctx.user.id)))
+        .returning({ id: formsTable.id });
+
+      if (!deletedForm) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Form not found",
+        });
+      }
+
+      return deletedForm;
+    }),
+  listPublic: publicProcedure
+    .input(zodUndefinedModel)
+    .output(z.array(formOutputSchema))
+    .query(async () => {
+      return db
+        .select({
+          id: formsTable.id,
+          title: formsTable.title,
+          description: formsTable.description,
+          status: formsTable.status,
+          visibility: formsTable.visibility,
+        })
+        .from(formsTable)
+        .where(and(eq(formsTable.status, "published"), eq(formsTable.visibility, "public")))
+        .orderBy(desc(formsTable.createdAt));
     }),
 });

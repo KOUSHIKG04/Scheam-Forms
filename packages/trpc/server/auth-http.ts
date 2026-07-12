@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createSession, deleteSession, SESSION_COOKIE } from "@repo/services/auth/session";
-import { userService } from "./services/user";
+import { userService } from "./services";
 
 export { SESSION_COOKIE };
 export const OAUTH_STATE_COOKIE = "schemaforms_oauth_state";

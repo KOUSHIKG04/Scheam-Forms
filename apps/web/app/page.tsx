@@ -11,8 +11,10 @@ type HomeProps = {
 };
 
 export default async function Home({ searchParams }: HomeProps) {
-  const { authError } = await searchParams;
-  const user = await api.auth.me.query().catch(() => null);
+  const [{ authError }, user] = await Promise.all([
+    searchParams,
+    api.auth.me.query().catch(() => null),
+  ]);
   const forms = user ? await api.forms.list.query() : [];
   const providers = user ? [] : await api.auth.getSupportedAuthenticationProviders.query();
   const initials = user?.fullName
