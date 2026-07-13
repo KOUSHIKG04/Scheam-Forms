@@ -1,9 +1,11 @@
-import express from "express";
+import { once } from "node:events";
+import express, { type Response } from "express";
 import cors from "cors";
 import * as trpcExpress from "@trpc/server/adapters/express";
+import { TRPCError } from "@trpc/server";
 import { generateOpenApiDocument, createOpenApiExpressMiddleware } from "trpc-to-openapi";
 import { apiReference } from "@scalar/express-api-reference";
-import { serverRouter, createContext } from "@repo/trpc/server";
+import { serverRouter, createContext, createRequestContext } from "@repo/trpc/server";
 import {
   beginGoogleOAuth,
   completeGoogleOAuth,
@@ -16,8 +18,20 @@ import {
 } from "@repo/trpc/server/auth-http";
 import { logger } from "@repo/logger";
 import { env } from "./env";
+import { createResponseCsvHeader, createResponseCsvPage, safeCsvFileName } from "./response-export";
 
 export const app = express();
+
+const RESPONSE_EXPORT_PAGE_SIZE = 200;
+
+async function writeResponseChunk(response: Response, chunk: string) {
+  if (!chunk || response.destroyed) return;
+  if (!response.write(chunk)) {
+    await once(response, "drain");
+  }
+}
+
+app.set("trust proxy", 1);
 
 const openApiDocument = generateOpenApiDocument(serverRouter, {
   title: "Schema Forms",
@@ -32,7 +46,7 @@ app.use(
   }),
 );
 
-app.use(express.json());
+app.use(express.json({ limit: "64kb" }));
 
 app.get("/auth/google", (_req, res) => {
   const { state, authUrl } = beginGoogleOAuth();
@@ -99,6 +113,69 @@ app.get("/health", (_req, res) => {
   return res.json({ message: "Schema Forms server is healthy", healthy: true });
 });
 
+app.get("/api/forms/:formId/responses/export", async (req, res) => {
+  try {
+    const context = await createRequestContext(req);
+    if (!context.user) {
+      return res.status(401).json({ message: "Please sign in" });
+    }
+
+    const caller = serverRouter.createCaller(context);
+    const formId = req.params.formId;
+    if (!formId) {
+      return res.status(400).json({ message: "Form ID is required" });
+    }
+
+    const [form, firstPage] = await Promise.all([
+      caller.forms.getById({ id: formId }),
+      caller.responses.exportPage({ formId, pageSize: RESPONSE_EXPORT_PAGE_SIZE }),
+    ]);
+    const fileName = safeCsvFileName(form.title);
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.setHeader("Cache-Control", "private, no-store");
+
+    await writeResponseChunk(res, `\uFEFF${createResponseCsvHeader(firstPage.fields)}\r\n`);
+
+    let page = firstPage;
+    while (!res.destroyed) {
+      const csvPage = createResponseCsvPage(firstPage.fields, page);
+      if (csvPage) {
+        await writeResponseChunk(res, `${csvPage}\r\n`);
+      }
+
+      if (!page.nextCursor) break;
+      page = await caller.responses.exportPage({
+        formId,
+        pageSize: RESPONSE_EXPORT_PAGE_SIZE,
+        cursor: page.nextCursor,
+      });
+    }
+
+    return res.end();
+  } catch (error) {
+    logger.error("Response export failed", { error, formId: req.params.formId });
+    if (res.headersSent) {
+      return res.destroy();
+    }
+    if (error instanceof TRPCError) {
+      const status =
+        error.code === "NOT_FOUND"
+          ? 404
+          : error.code === "UNAUTHORIZED"
+            ? 401
+            : error.code === "FORBIDDEN"
+              ? 403
+              : error.code === "BAD_REQUEST"
+                ? 400
+                : 500;
+      return res.status(status).json({ message: error.message });
+    }
+    return res.status(500).json({ message: "Unable to export responses" });
+  }
+});
+
 logger.debug(`openapi.json: ${env.BASE_URL}/openapi.json`);
 app.get("/openapi.json", (_req, res) => {
   return res.json(openApiDocument);
@@ -120,6 +197,9 @@ app.use(
   trpcExpress.createExpressMiddleware({
     router: serverRouter,
     createContext,
+    onError({ error, path }) {
+      logger.error("tRPC request failed", { error, path });
+    },
   }),
 );
 

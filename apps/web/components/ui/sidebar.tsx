@@ -67,10 +67,9 @@ function SidebarProvider({
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
   const [_open, _setOpen] = React.useState(defaultOpen);
-  const open = openProp ?? _open;
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
-      const openState = typeof value === "function" ? value(open) : value;
+      const openState = typeof value === "function" ? value(openProp ?? _open) : value;
       if (setOpenProp) {
         setOpenProp(openState);
       } else {
@@ -80,7 +79,7 @@ function SidebarProvider({
       // This sets the cookie to keep the sidebar state.
       document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
     },
-    [setOpenProp, open],
+    [setOpenProp, openProp, _open],
   );
 
   // Helper to toggle the sidebar.
@@ -101,22 +100,18 @@ function SidebarProvider({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [toggleSidebar]);
 
-  // We add a state so that we can do data-state="expanded" or "collapsed".
-  // This makes it easier to style the sidebar with Tailwind classes.
-  const state = open ? "expanded" : "collapsed";
-
-  const contextValue = React.useMemo<SidebarContextProps>(
-    () => ({
-      state,
+  const contextValue = React.useMemo<SidebarContextProps>(() => {
+    const open = openProp ?? _open;
+    return {
+      state: open ? "expanded" : "collapsed",
       open,
       setOpen,
       isMobile,
       openMobile,
       setOpenMobile,
       toggleSidebar,
-    }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar],
-  );
+    };
+  }, [openProp, _open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]);
 
   return (
     <SidebarContext.Provider value={contextValue}>

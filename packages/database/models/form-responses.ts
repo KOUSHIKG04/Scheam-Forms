@@ -1,4 +1,14 @@
-import { index, jsonb, pgTable, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { formFieldsTable } from "./form-fields";
 import { formsTable } from "./form";
 
@@ -36,5 +46,36 @@ export const formResponseAnswersTable = pgTable(
     index("form_response_answers_response_id_idx").on(table.responseId),
     index("form_response_answers_field_id_idx").on(table.fieldId),
     uniqueIndex("form_response_answers_response_field_unique").on(table.responseId, table.fieldId),
+  ],
+);
+
+export const formSubmissionRateLimitsTable = pgTable(
+  "form_submission_rate_limits",
+  {
+    formId: uuid("form_id")
+      .notNull()
+      .references(() => formsTable.id, {
+        onDelete: "cascade",
+      }),
+
+    identifierHash: varchar("identifier_hash", {
+      length: 64,
+    }).notNull(),
+
+    windowStartedAt: timestamp("window_started_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    requestCount: integer("request_count").notNull().default(1),
+  },
+  (table) => [
+    primaryKey({
+      name: "form_submission_rate_limits_pk",
+      columns: [table.formId, table.identifierHash],
+    }),
+
+    index("form_submission_rate_limits_window_idx").on(table.windowStartedAt),
   ],
 );

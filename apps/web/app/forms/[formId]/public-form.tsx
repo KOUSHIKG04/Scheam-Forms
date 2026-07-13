@@ -1,9 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import type { RouterOutputs } from "@repo/trpc/client";
+import {
+  isEmptyAnswer,
+  type AnswerValue,
+} from "@repo/trpc/server/routes/responses/response-schema";
 import { CheckCircle2Icon, SendIcon } from "lucide-react";
 import { toast } from "sonner";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
@@ -20,11 +25,36 @@ type PublicFormProps = {
   fields: Field[];
 };
 
-type AnswerValue = string | number | string[] | null;
+function MultiSelectAnswer({
+  field,
+  value,
+  onToggle,
+}: {
+  field: Field;
+  value: AnswerValue;
+  onToggle: (value: string) => void;
+}) {
+  const selectedValues = new Set(Array.isArray(value) ? value : []);
+
+  return (
+    <div className="space-y-2">
+      {(field.settings.options ?? []).map((option) => (
+        <label key={option.id} className="flex items-center gap-2 rounded-md border p-3">
+          <Checkbox
+            checked={selectedValues.has(option.value)}
+            onCheckedChange={() => onToggle(option.value)}
+          />
+          <span className="text-sm">{option.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
 
 export function PublicForm({ formId, fields }: PublicFormProps) {
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [website, setWebsite] = useState("");
 
   const submitResponse = trpc.responses.submit.useMutation({
     onSuccess() {
@@ -37,6 +67,7 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
   });
 
   function updateAnswer(fieldId: string, value: AnswerValue) {
+    submitResponse.reset();
     setAnswers((current) => ({
       ...current,
       [fieldId]: value,
@@ -55,13 +86,24 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
     );
   }
 
-  function handleSubmit() {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const missingField = fields.find(
+      (field) => field.required && isEmptyAnswer(answers[field.id] ?? null),
+    );
+    if (missingField) {
+      toast.error(`${missingField.label}: an answer is required`);
+      return;
+    }
+
     submitResponse.mutate({
       formId,
       answers: fields.map((field) => ({
         fieldId: field.id,
         value: answers[field.id] ?? null,
       })),
+      website,
     });
   }
 
@@ -76,7 +118,20 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
   }
 
   return (
-    <form className="space-y-5" onSubmit={(event) => event.preventDefault()}>
+    <form className="space-y-5" onSubmit={handleSubmit}>
+      <div aria-hidden="true" className="absolute -left-[10000px] top-auto size-px overflow-hidden">
+        <Label htmlFor="website">Website</Label>
+
+        <Input
+          id="website"
+          name="website"
+          value={website}
+          tabIndex={-1}
+          autoComplete="off"
+          onChange={(event) => setWebsite(event.target.value)}
+        />
+      </div>
+
       {fields.map((field, index) => (
         <section key={field.id} className="rounded-lg border bg-card p-5 shadow-sm">
           <div className="mb-3">
@@ -92,6 +147,9 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
 
           {field.type === "short_text" && (
             <Input
+              required={field.required}
+              minLength={field.settings.minLength}
+              maxLength={field.settings.maxLength}
               value={(answers[field.id] as string) ?? ""}
               placeholder={field.settings.placeholder}
               onChange={(event) => updateAnswer(field.id, event.target.value)}
@@ -100,6 +158,9 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
 
           {field.type === "long_text" && (
             <Textarea
+              required={field.required}
+              minLength={field.settings.minLength}
+              maxLength={field.settings.maxLength}
               value={(answers[field.id] as string) ?? ""}
               placeholder={field.settings.placeholder}
               onChange={(event) => updateAnswer(field.id, event.target.value)}
@@ -109,6 +170,9 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
           {field.type === "email" && (
             <Input
               type="email"
+              required={field.required}
+              minLength={field.settings.minLength}
+              maxLength={field.settings.maxLength}
               value={(answers[field.id] as string) ?? ""}
               placeholder={field.settings.placeholder}
               onChange={(event) => updateAnswer(field.id, event.target.value)}
@@ -118,6 +182,7 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
           {field.type === "number" && (
             <Input
               type="number"
+              required={field.required}
               value={(answers[field.id] as number | string) ?? ""}
               min={field.settings.min}
               max={field.settings.max}
@@ -147,22 +212,35 @@ export function PublicForm({ formId, fields }: PublicFormProps) {
           )}
 
           {field.type === "multi_select" && (
-            <div className="space-y-2">
-              {(field.settings.options ?? []).map((option) => (
-                <label key={option.id} className="flex items-center gap-2 rounded-md border p-3">
-                  <Checkbox
-                    checked={((answers[field.id] as string[]) ?? []).includes(option.value)}
-                    onCheckedChange={() => toggleMultiOption(field.id, option.value)}
-                  />
-                  <span className="text-sm">{option.label}</span>
-                </label>
-              ))}
-            </div>
+            <MultiSelectAnswer
+              field={field}
+              value={answers[field.id] ?? null}
+              onToggle={(value) => toggleMultiOption(field.id, value)}
+            />
+          )}
+
+          {(field.settings.minLength !== undefined || field.settings.maxLength !== undefined) && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {field.settings.minLength !== undefined &&
+                `Minimum ${field.settings.minLength} characters`}
+              {field.settings.minLength !== undefined &&
+                field.settings.maxLength !== undefined &&
+                " · "}
+              {field.settings.maxLength !== undefined &&
+                `Maximum ${field.settings.maxLength} characters`}
+            </p>
           )}
         </section>
       ))}
 
-      <Button type="button" size="lg" onClick={handleSubmit} disabled={submitResponse.isPending}>
+      {submitResponse.error && (
+        <Alert variant="destructive">
+          <AlertTitle>Response was not submitted</AlertTitle>
+          <AlertDescription>{submitResponse.error.message}</AlertDescription>
+        </Alert>
+      )}
+
+      <Button type="submit" size="lg" disabled={submitResponse.isPending}>
         {submitResponse.isPending ? <Spinner /> : <SendIcon />}
         Submit response
       </Button>

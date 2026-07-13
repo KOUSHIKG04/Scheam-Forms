@@ -1,4 +1,4 @@
-import { and, db, eq } from "@repo/database";
+import { and, count, db, desc, eq, inArray, lt, or } from "@repo/database";
 import {
   formFieldsTable,
   formResponseAnswersTable,
@@ -9,12 +9,13 @@ import type { SelectFormField } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 import { z } from "../../schema";
 import { protectedProcedure, publicProcedure, router } from "../../trpc";
-
-const answerValueSchema = z.union([z.string(), z.number(), z.array(z.string())]).nullable();
-
-function isEmptyAnswer(value: z.infer<typeof answerValueSchema>) {
-  return value === null || value === "" || (Array.isArray(value) && value.length === 0);
-}
+import {
+  answerValueSchema,
+  isEmptyAnswer,
+  responseListInputSchema,
+  responseIdInputSchema,
+} from "./response-schema";
+import { consumeSubmissionAttempt, createDecoyResponseId } from "./submission-security";
 
 function invalidAnswer(field: SelectFormField, message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message: `${field.label}: ${message}` });
@@ -65,21 +66,48 @@ function validateAnswer(field: SelectFormField, value: z.infer<typeof answerValu
   }
 }
 
+async function requireOwnedForm(userId: string, formId: string) {
+  const [form] = await db
+    .select({
+      id: formsTable.id,
+      title: formsTable.title,
+    })
+    .from(formsTable)
+    .where(and(eq(formsTable.id, formId), eq(formsTable.ownerId, userId)))
+    .limit(1);
+
+  if (!form) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "Form not found",
+    });
+  }
+
+  return form;
+}
+
 export const responsesRouter = router({
   submit: publicProcedure
     .input(
       z.object({
         formId: z.uuid(),
-        answers: z.array(
-          z.object({
-            fieldId: z.uuid(),
-            value: answerValueSchema,
-          }),
-        ),
+        answers: z
+          .array(
+            z.object({
+              fieldId: z.uuid(),
+              value: answerValueSchema,
+            }),
+          )
+          .max(100),
+
+        website: z.string().max(200).optional(),
       }),
     )
+
     .output(z.object({ id: z.uuid() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      await consumeSubmissionAttempt(input.formId, ctx.clientIp);
+
       return db.transaction(async (tx) => {
         const [form] = await tx
           .select({ id: formsTable.id })
@@ -92,6 +120,12 @@ export const responsesRouter = router({
             code: "BAD_REQUEST",
             message: "Form is not accepting responses",
           });
+        }
+
+        if (input.website) {
+          return {
+            id: createDecoyResponseId(),
+          };
         }
 
         const fields = await tx
@@ -144,6 +178,165 @@ export const responsesRouter = router({
       });
     }),
 
+  list: protectedProcedure.input(responseListInputSchema).query(async ({ ctx, input }) => {
+    await requireOwnedForm(ctx.user.id, input.formId);
+
+    const offset = (input.page - 1) * input.pageSize;
+
+    const [responses, countRows] = await Promise.all([
+      db
+        .select({
+          id: formResponsesTable.id,
+          createdAt: formResponsesTable.createdAt,
+          answerCount: count(formResponseAnswersTable.id),
+        })
+        .from(formResponsesTable)
+        .leftJoin(
+          formResponseAnswersTable,
+          eq(formResponseAnswersTable.responseId, formResponsesTable.id),
+        )
+        .where(eq(formResponsesTable.formId, input.formId))
+        .groupBy(formResponsesTable.id)
+        .orderBy(desc(formResponsesTable.createdAt))
+        .limit(input.pageSize)
+        .offset(offset),
+
+      db
+        .select({ count: count() })
+        .from(formResponsesTable)
+        .where(eq(formResponsesTable.formId, input.formId)),
+    ]);
+
+    const total = Number(countRows[0]?.count ?? 0);
+
+    return {
+      items: responses,
+      page: input.page,
+      pageSize: input.pageSize,
+      total,
+      totalPages: Math.ceil(total / input.pageSize),
+    };
+  }),
+
+  getById: protectedProcedure.input(responseIdInputSchema).query(async ({ ctx, input }) => {
+    await requireOwnedForm(ctx.user.id, input.formId);
+
+    const [response] = await db
+      .select({
+        id: formResponsesTable.id,
+        createdAt: formResponsesTable.createdAt,
+      })
+      .from(formResponsesTable)
+      .where(
+        and(
+          eq(formResponsesTable.id, input.responseId),
+          eq(formResponsesTable.formId, input.formId),
+        ),
+      )
+      .limit(1);
+
+    if (!response) {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "Response not found",
+      });
+    }
+
+    const answers = await db
+      .select({
+        fieldId: formFieldsTable.id,
+        label: formFieldsTable.label,
+        type: formFieldsTable.type,
+        position: formFieldsTable.position,
+        value: formResponseAnswersTable.value,
+      })
+      .from(formResponseAnswersTable)
+      .innerJoin(formFieldsTable, eq(formResponseAnswersTable.fieldId, formFieldsTable.id))
+      .where(eq(formResponseAnswersTable.responseId, response.id))
+      .orderBy(formFieldsTable.position);
+
+    return { ...response, answers };
+  }),
+
+  exportPage: protectedProcedure
+    .input(
+      z.object({
+        formId: z.uuid(),
+        pageSize: z.number().int().min(1).max(500).default(200),
+        cursor: z
+          .object({
+            id: z.uuid(),
+            createdAt: z.coerce.date(),
+          })
+          .optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      await requireOwnedForm(ctx.user.id, input.formId);
+
+      const responseFilter = input.cursor
+        ? and(
+            eq(formResponsesTable.formId, input.formId),
+            or(
+              lt(formResponsesTable.createdAt, input.cursor.createdAt),
+              and(
+                eq(formResponsesTable.createdAt, input.cursor.createdAt),
+                lt(formResponsesTable.id, input.cursor.id),
+              ),
+            ),
+          )
+        : eq(formResponsesTable.formId, input.formId);
+
+      const [fields, responses] = await Promise.all([
+        db
+          .select({
+            id: formFieldsTable.id,
+            label: formFieldsTable.label,
+            position: formFieldsTable.position,
+          })
+          .from(formFieldsTable)
+          .where(eq(formFieldsTable.formId, input.formId))
+          .orderBy(formFieldsTable.position),
+        db
+          .select({
+            id: formResponsesTable.id,
+            createdAt: formResponsesTable.createdAt,
+          })
+          .from(formResponsesTable)
+          .where(responseFilter)
+          .orderBy(desc(formResponsesTable.createdAt), desc(formResponsesTable.id))
+          .limit(input.pageSize),
+      ]);
+
+      const responseIds = responses.map((response) => response.id);
+      const answers =
+        responseIds.length === 0
+          ? []
+          : await db
+              .select({
+                responseId: formResponseAnswersTable.responseId,
+                fieldId: formResponseAnswersTable.fieldId,
+                value: formResponseAnswersTable.value,
+              })
+              .from(formResponseAnswersTable)
+              .where(inArray(formResponseAnswersTable.responseId, responseIds));
+
+      const lastResponse = responses.at(-1);
+
+      return {
+        fields,
+        responses,
+        answers,
+        nextCursor:
+          responses.length === input.pageSize && lastResponse
+            ? {
+                id: lastResponse.id,
+                createdAt: lastResponse.createdAt,
+              }
+            : null,
+      };
+    }),
+
   summary: protectedProcedure
     .input(z.object({ formId: z.uuid() }))
     .query(async ({ ctx, input }) => {
@@ -188,4 +381,26 @@ export const responsesRouter = router({
         })),
       };
     }),
+  remove: protectedProcedure.input(responseIdInputSchema).mutation(async ({ ctx, input }) => {
+    await requireOwnedForm(ctx.user.id, input.formId);
+
+    const [deleted] = await db
+      .delete(formResponsesTable)
+      .where(
+        and(
+          eq(formResponsesTable.id, input.responseId),
+          eq(formResponsesTable.formId, input.formId),
+        ),
+      )
+      .returning({ id: formResponsesTable.id });
+
+    if (!deleted) {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "Response not found",
+      });
+    }
+
+    return deleted;
+  }),
 });

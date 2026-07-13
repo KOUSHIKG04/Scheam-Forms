@@ -1,5 +1,5 @@
 import { z, zodUndefinedModel } from "../../schema";
-import { userService } from "../../services/user";
+import { userService } from "../../services";
 import { getAuthenticationMethodOutputSchema } from "@repo/services/user/model";
 import { protectedProcedure, publicProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
