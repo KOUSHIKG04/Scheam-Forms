@@ -1,4 +1,8 @@
 import Link from "next/link";
+import {
+  isEmptyAnswer,
+  type AnswerValue,
+} from "@repo/trpc/server/routes/responses/response-schema";
 import { ArrowLeftIcon, CalendarClockIcon, CheckCircle2Icon, InboxIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -27,8 +31,8 @@ function formatSubmittedAt(value: string | Date) {
   }).format(new Date(value));
 }
 
-function AnswerValue({ value }: { value: string | number | string[] | null }) {
-  if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
+function AnswerDisplay({ value }: { value: AnswerValue }) {
+  if (isEmptyAnswer(value)) {
     return <span className="italic text-muted-foreground">Not answered</span>;
   }
 
@@ -112,7 +116,7 @@ export default async function ResponseDetailPage({ params }: ResponseDetailPageP
                   </div>
                   <Badge variant="outline">{fieldTypeLabels[answer.type]}</Badge>
                 </div>
-                <AnswerValue value={answer.value} />
+                <AnswerDisplay value={answer.value} />
               </article>
             ))}
 

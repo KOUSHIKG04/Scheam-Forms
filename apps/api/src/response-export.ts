@@ -1,13 +1,12 @@
 type CsvValue = string | number | string[] | null;
 
-type ResponseExportData = {
-  fields: Array<{ id: string; label: string }>;
+type ResponseExportPage = {
   responses: Array<{ id: string; createdAt: string | Date }>;
   answers: Array<{ responseId: string; fieldId: string; value: CsvValue }>;
 };
 
 function protectSpreadsheetFormula(value: string) {
-  return /^[=+\-@]/.test(value) ? `'${value}` : value;
+  return /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
 }
 
 function escapeCsvCell(value: CsvValue) {
@@ -28,7 +27,15 @@ export function safeCsvFileName(value: string) {
   return `${fileName || "form"}-responses.csv`;
 }
 
-export function createResponseCsv(data: ResponseExportData) {
+type ExportField = { id: string; label: string };
+
+export function createResponseCsvHeader(fields: ExportField[]) {
+  return ["Response ID", "Submitted at", ...fields.map((field) => field.label)]
+    .map(escapeCsvCell)
+    .join(",");
+}
+
+export function createResponseCsvPage(fields: ExportField[], data: ResponseExportPage) {
   const answersByResponse = new Map<string, Map<string, CsvValue>>();
 
   for (const answer of data.answers) {
@@ -37,17 +44,14 @@ export function createResponseCsv(data: ResponseExportData) {
     answersByResponse.set(answer.responseId, responseAnswers);
   }
 
-  const header = ["Response ID", "Submitted at", ...data.fields.map((field) => field.label)];
   const rows = data.responses.map((response) => {
     const responseAnswers = answersByResponse.get(response.id);
     return [
       response.id,
       new Date(response.createdAt).toISOString(),
-      ...data.fields.map((field) => responseAnswers?.get(field.id) ?? null),
+      ...fields.map((field) => responseAnswers?.get(field.id) ?? null),
     ];
   });
 
-  const csv = [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\r\n");
-
-  return `\uFEFF${csv}`;
+  return rows.map((row) => row.map(escapeCsvCell).join(",")).join("\r\n");
 }

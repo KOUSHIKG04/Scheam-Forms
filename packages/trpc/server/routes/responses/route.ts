@@ -1,4 +1,4 @@
-import { and, count, db, desc, eq, inArray } from "@repo/database";
+import { and, count, db, desc, eq, inArray, lt, or } from "@repo/database";
 import {
   formFieldsTable,
   formResponseAnswersTable,
@@ -11,14 +11,11 @@ import { z } from "../../schema";
 import { protectedProcedure, publicProcedure, router } from "../../trpc";
 import {
   answerValueSchema,
+  isEmptyAnswer,
   responseListInputSchema,
   responseIdInputSchema,
 } from "./response-schema";
 import { consumeSubmissionAttempt, createDecoyResponseId } from "./submission-security";
-
-function isEmptyAnswer(value: z.infer<typeof answerValueSchema>) {
-  return value === null || value === "" || (Array.isArray(value) && value.length === 0);
-}
 
 function invalidAnswer(field: SelectFormField, message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message: `${field.label}: ${message}` });
@@ -109,6 +106,8 @@ export const responsesRouter = router({
 
     .output(z.object({ id: z.uuid() }))
     .mutation(async ({ ctx, input }) => {
+      await consumeSubmissionAttempt(input.formId, ctx.clientIp);
+
       return db.transaction(async (tx) => {
         const [form] = await tx
           .select({ id: formsTable.id })
@@ -123,7 +122,6 @@ export const responsesRouter = router({
           });
         }
 
-        await consumeSubmissionAttempt(input.formId, ctx.clientIp);
         if (input.website) {
           return {
             id: createDecoyResponseId(),
@@ -260,10 +258,34 @@ export const responsesRouter = router({
     return { ...response, answers };
   }),
 
-  exportData: protectedProcedure
-    .input(z.object({ formId: z.uuid() }))
+  exportPage: protectedProcedure
+    .input(
+      z.object({
+        formId: z.uuid(),
+        pageSize: z.number().int().min(1).max(500).default(200),
+        cursor: z
+          .object({
+            id: z.uuid(),
+            createdAt: z.coerce.date(),
+          })
+          .optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       await requireOwnedForm(ctx.user.id, input.formId);
+
+      const responseFilter = input.cursor
+        ? and(
+            eq(formResponsesTable.formId, input.formId),
+            or(
+              lt(formResponsesTable.createdAt, input.cursor.createdAt),
+              and(
+                eq(formResponsesTable.createdAt, input.cursor.createdAt),
+                lt(formResponsesTable.id, input.cursor.id),
+              ),
+            ),
+          )
+        : eq(formResponsesTable.formId, input.formId);
 
       const [fields, responses] = await Promise.all([
         db
@@ -281,9 +303,9 @@ export const responsesRouter = router({
             createdAt: formResponsesTable.createdAt,
           })
           .from(formResponsesTable)
-          .where(eq(formResponsesTable.formId, input.formId))
-          .orderBy(desc(formResponsesTable.createdAt))
-          .limit(10_000),
+          .where(responseFilter)
+          .orderBy(desc(formResponsesTable.createdAt), desc(formResponsesTable.id))
+          .limit(input.pageSize),
       ]);
 
       const responseIds = responses.map((response) => response.id);
@@ -299,7 +321,20 @@ export const responsesRouter = router({
               .from(formResponseAnswersTable)
               .where(inArray(formResponseAnswersTable.responseId, responseIds));
 
-      return { fields, responses, answers };
+      const lastResponse = responses.at(-1);
+
+      return {
+        fields,
+        responses,
+        answers,
+        nextCursor:
+          responses.length === input.pageSize && lastResponse
+            ? {
+                id: lastResponse.id,
+                createdAt: lastResponse.createdAt,
+              }
+            : null,
+      };
     }),
 
   summary: protectedProcedure

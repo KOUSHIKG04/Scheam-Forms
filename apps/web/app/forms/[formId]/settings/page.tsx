@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { TRPCClientError } from "@repo/trpc/client";
+import { notFound } from "next/navigation";
 import { ArrowLeftIcon, SlidersHorizontalIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { requireUser } from "~/lib/auth";
@@ -12,7 +14,12 @@ type FormSettingsPageProps = {
 export default async function FormSettingsPage({ params }: FormSettingsPageProps) {
   await requireUser();
   const { formId } = await params;
-  const form = await api.forms.getById.query({ id: formId });
+  const form = await api.forms.getById.query({ id: formId }).catch((error: unknown) => {
+    if (error instanceof TRPCClientError && error.data?.code === "NOT_FOUND") {
+      notFound();
+    }
+    throw error;
+  });
 
   return (
     <main className="min-h-screen bg-muted/30 px-6 py-10">

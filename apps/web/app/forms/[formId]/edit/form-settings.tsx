@@ -53,6 +53,8 @@ type FormSettingsProps = {
   form: Form;
 };
 
+type EditableSettings = Pick<Form, "title" | "description" | "visibility">;
+
 export function FormSettings({ form }: FormSettingsProps) {
   const editorKey = `${form.id}:${form.title}:${form.description}:${form.visibility}:${form.status}`;
   return <FormSettingsEditor key={editorKey} form={form} />;
@@ -60,18 +62,31 @@ export function FormSettings({ form }: FormSettingsProps) {
 
 function FormSettingsEditor({ form }: FormSettingsProps) {
   const router = useRouter();
-  const [title, setTitle] = useState(() => form.title);
-  const [description, setDescription] = useState(() => form.description);
-  const [visibility, setVisibility] = useState<Visibility>(() => form.visibility);
+  const initialSettings = (): EditableSettings => ({
+    title: form.title,
+    description: form.description,
+    visibility: form.visibility,
+  });
+  const [settings, setSettings] = useState(initialSettings);
+  const [savedSettings, setSavedSettings] = useState(initialSettings);
 
   const hasChanges = useMemo(
     () =>
-      title !== form.title || description !== form.description || visibility !== form.visibility,
-    [description, form.description, form.title, form.visibility, title, visibility],
+      settings.title !== savedSettings.title ||
+      settings.description !== savedSettings.description ||
+      settings.visibility !== savedSettings.visibility,
+    [savedSettings, settings],
   );
 
   const updateForm = trpc.forms.update.useMutation({
-    onSuccess() {
+    onSuccess(savedForm) {
+      const nextSettings = {
+        title: savedForm.title,
+        description: savedForm.description,
+        visibility: savedForm.visibility,
+      } satisfies EditableSettings;
+      setSettings(nextSettings);
+      setSavedSettings(nextSettings);
       toast.success("Form settings saved");
       router.refresh();
     },
@@ -113,7 +128,7 @@ function FormSettingsEditor({ form }: FormSettingsProps) {
 
   function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedTitle = title.trim();
+    const normalizedTitle = settings.title.trim();
 
     if (normalizedTitle.length < 3) {
       toast.error("Title must contain at least 3 characters");
@@ -123,9 +138,25 @@ function FormSettingsEditor({ form }: FormSettingsProps) {
     updateForm.mutate({
       id: form.id,
       title: normalizedTitle,
-      description: description.trim(),
-      visibility,
+      description: settings.description.trim(),
+      visibility: settings.visibility,
     });
+  }
+
+  function publish() {
+    if (hasChanges) {
+      toast.error("Save your pending settings before publishing");
+      return;
+    }
+    publishForm.mutate({ id: form.id });
+  }
+
+  function unpublish() {
+    if (hasChanges) {
+      toast.error("Save your pending settings before unpublishing");
+      return;
+    }
+    unpublishForm.mutate({ id: form.id });
   }
 
   async function copyShareLink() {
@@ -138,6 +169,7 @@ function FormSettingsEditor({ form }: FormSettingsProps) {
   }
 
   const publicationPending = publishForm.isPending || unpublishForm.isPending;
+  const publicationDisabled = publicationPending || updateForm.isPending || hasChanges;
 
   return (
     <div className="grid gap-6">
@@ -155,32 +187,42 @@ function FormSettingsEditor({ form }: FormSettingsProps) {
               <Label htmlFor="form-title">Form title</Label>
               <Input
                 id="form-title"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
+                value={settings.title}
+                onChange={(event) =>
+                  setSettings((current) => ({ ...current, title: event.target.value }))
+                }
                 maxLength={120}
                 placeholder="Customer feedback"
               />
-              <p className="text-xs text-muted-foreground">{title.length}/120 characters</p>
+              <p className="text-xs text-muted-foreground">
+                {settings.title.length}/120 characters
+              </p>
             </div>
 
             <div className="grid gap-2">
               <Label htmlFor="form-description">Description</Label>
               <Textarea
                 id="form-description"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
+                value={settings.description}
+                onChange={(event) =>
+                  setSettings((current) => ({ ...current, description: event.target.value }))
+                }
                 maxLength={2000}
                 rows={5}
                 placeholder="Tell respondents what this form is about."
               />
-              <p className="text-xs text-muted-foreground">{description.length}/2000 characters</p>
+              <p className="text-xs text-muted-foreground">
+                {settings.description.length}/2000 characters
+              </p>
             </div>
 
             <div className="grid gap-2">
               <Label htmlFor="form-visibility">Visibility</Label>
               <Select
-                value={visibility}
-                onValueChange={(value: Visibility) => setVisibility(value)}
+                value={settings.visibility}
+                onValueChange={(value: Visibility) =>
+                  setSettings((current) => ({ ...current, visibility: value }))
+                }
               >
                 <SelectTrigger id="form-visibility" className="w-full">
                   <SelectValue />
@@ -200,7 +242,7 @@ function FormSettingsEditor({ form }: FormSettingsProps) {
           <CardFooter className="mt-6 justify-end border-t">
             <Button
               type="submit"
-              disabled={!hasChanges || updateForm.isPending || title.trim().length < 3}
+              disabled={!hasChanges || updateForm.isPending || settings.title.trim().length < 3}
             >
               {updateForm.isPending ? <Spinner /> : <SaveIcon />}
               Save changes
@@ -266,18 +308,14 @@ function FormSettingsEditor({ form }: FormSettingsProps) {
             <Button
               type="button"
               variant="outline"
-              disabled={publicationPending}
-              onClick={() => unpublishForm.mutate({ id: form.id })}
+              disabled={publicationDisabled}
+              onClick={unpublish}
             >
               {unpublishForm.isPending ? <Spinner /> : <Globe2Icon />}
               Unpublish
             </Button>
           ) : (
-            <Button
-              type="button"
-              disabled={publicationPending}
-              onClick={() => publishForm.mutate({ id: form.id })}
-            >
+            <Button type="button" disabled={publicationDisabled} onClick={publish}>
               {publishForm.isPending ? <Spinner /> : <SendIcon />}
               Publish form
             </Button>

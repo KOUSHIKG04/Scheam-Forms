@@ -1,10 +1,11 @@
 import { createHmac, randomUUID } from "node:crypto";
-import { db, sql } from "@repo/database";
+import { db, lt, sql } from "@repo/database";
 import { formSubmissionRateLimitsTable } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
+let nextCleanupAt = 0;
 
 function getSecret() {
   const secret = process.env.SUBMISSION_RATE_LIMIT_SECRET;
@@ -16,14 +17,34 @@ function getSecret() {
   return secret;
 }
 
-function hashClientIdentifier(clientIp: string) {
-  return createHmac("sha256", getSecret()).update(clientIp.trim().toLowerCase()).digest("hex");
+function hashClientIdentifier(formId: string, clientIp: string) {
+  return createHmac("sha256", getSecret())
+    .update(formId)
+    .update("\0")
+    .update(clientIp.trim().toLowerCase())
+    .digest("hex");
+}
+
+async function cleanupExpiredRateLimits(cutoff: Date) {
+  const now = Date.now();
+  if (now < nextCleanupAt) return;
+
+  nextCleanupAt = now + WINDOW_MS;
+  try {
+    await db
+      .delete(formSubmissionRateLimitsTable)
+      .where(lt(formSubmissionRateLimitsTable.windowStartedAt, cutoff));
+  } catch {
+    nextCleanupAt = 0;
+  }
 }
 
 export async function consumeSubmissionAttempt(formId: string, clientIp: string) {
   const now = new Date();
   const cutoff = new Date(now.getTime() - WINDOW_MS);
-  const identifierHash = hashClientIdentifier(clientIp);
+  const identifierHash = hashClientIdentifier(formId, clientIp);
+
+  await cleanupExpiredRateLimits(cutoff);
 
   const [result] = await db
     .insert(formSubmissionRateLimitsTable)

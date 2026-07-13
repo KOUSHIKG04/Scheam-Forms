@@ -1,4 +1,5 @@
-import express from "express";
+import { once } from "node:events";
+import express, { type Response } from "express";
 import cors from "cors";
 import * as trpcExpress from "@trpc/server/adapters/express";
 import { TRPCError } from "@trpc/server";
@@ -17,9 +18,18 @@ import {
 } from "@repo/trpc/server/auth-http";
 import { logger } from "@repo/logger";
 import { env } from "./env";
-import { createResponseCsv, safeCsvFileName } from "./response-export";
+import { createResponseCsvHeader, createResponseCsvPage, safeCsvFileName } from "./response-export";
 
 export const app = express();
+
+const RESPONSE_EXPORT_PAGE_SIZE = 200;
+
+async function writeResponseChunk(response: Response, chunk: string) {
+  if (!chunk || response.destroyed) return;
+  if (!response.write(chunk)) {
+    await once(response, "drain");
+  }
+}
 
 app.set("trust proxy", 1);
 
@@ -116,18 +126,39 @@ app.get("/api/forms/:formId/responses/export", async (req, res) => {
       return res.status(400).json({ message: "Form ID is required" });
     }
 
-    const [form, data] = await Promise.all([
+    const [form, firstPage] = await Promise.all([
       caller.forms.getById({ id: formId }),
-      caller.responses.exportData({ formId }),
+      caller.responses.exportPage({ formId, pageSize: RESPONSE_EXPORT_PAGE_SIZE }),
     ]);
     const fileName = safeCsvFileName(form.title);
 
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
     res.setHeader("Cache-Control", "private, no-store");
-    return res.send(createResponseCsv(data));
+
+    await writeResponseChunk(res, `\uFEFF${createResponseCsvHeader(firstPage.fields)}\r\n`);
+
+    let page = firstPage;
+    while (!res.destroyed) {
+      const csvPage = createResponseCsvPage(firstPage.fields, page);
+      if (csvPage) {
+        await writeResponseChunk(res, `${csvPage}\r\n`);
+      }
+
+      if (!page.nextCursor) break;
+      page = await caller.responses.exportPage({
+        formId,
+        pageSize: RESPONSE_EXPORT_PAGE_SIZE,
+        cursor: page.nextCursor,
+      });
+    }
+
+    return res.end();
   } catch (error) {
     logger.error("Response export failed", { error, formId: req.params.formId });
+    if (res.headersSent) {
+      return res.destroy();
+    }
     if (error instanceof TRPCError) {
       const status =
         error.code === "NOT_FOUND"

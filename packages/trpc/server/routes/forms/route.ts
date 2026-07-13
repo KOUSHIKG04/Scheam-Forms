@@ -1,4 +1,4 @@
-import { and, db, desc, eq } from "@repo/database";
+import { and, count, db, desc, eq } from "@repo/database";
 import { formsTable } from "@repo/database/schema";
 import { TRPCError } from "@trpc/server";
 import { z, zodUndefinedModel } from "../../schema";
@@ -12,6 +12,19 @@ const formOutputSchema = z.object({
   description: z.string(),
   status: z.enum(["draft", "published"]),
   visibility: formVisibilitySchema,
+});
+
+const publicFormsInputSchema = z.object({
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(48).default(24),
+});
+
+const publicFormsOutputSchema = z.object({
+  items: z.array(formOutputSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+  totalPages: z.number().int(),
 });
 
 const TAGS = ["Forms"];
@@ -257,19 +270,36 @@ export const formsRouter = router({
       return deletedForm;
     }),
   listPublic: publicProcedure
-    .input(zodUndefinedModel)
-    .output(z.array(formOutputSchema))
-    .query(async () => {
-      return db
-        .select({
-          id: formsTable.id,
-          title: formsTable.title,
-          description: formsTable.description,
-          status: formsTable.status,
-          visibility: formsTable.visibility,
-        })
-        .from(formsTable)
-        .where(and(eq(formsTable.status, "published"), eq(formsTable.visibility, "public")))
-        .orderBy(desc(formsTable.createdAt));
+    .input(publicFormsInputSchema)
+    .output(publicFormsOutputSchema)
+    .query(async ({ input }) => {
+      const filter = and(eq(formsTable.status, "published"), eq(formsTable.visibility, "public"));
+      const offset = (input.page - 1) * input.pageSize;
+
+      const [items, countRows] = await Promise.all([
+        db
+          .select({
+            id: formsTable.id,
+            title: formsTable.title,
+            description: formsTable.description,
+            status: formsTable.status,
+            visibility: formsTable.visibility,
+          })
+          .from(formsTable)
+          .where(filter)
+          .orderBy(desc(formsTable.createdAt), desc(formsTable.id))
+          .limit(input.pageSize)
+          .offset(offset),
+        db.select({ total: count() }).from(formsTable).where(filter),
+      ]);
+
+      const total = Number(countRows[0]?.total ?? 0);
+      return {
+        items,
+        page: input.page,
+        pageSize: input.pageSize,
+        total,
+        totalPages: Math.ceil(total / input.pageSize),
+      };
     }),
 });

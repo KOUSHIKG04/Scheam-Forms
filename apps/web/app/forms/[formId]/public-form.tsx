@@ -2,6 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import type { RouterOutputs } from "@repo/trpc/client";
+import {
+  isEmptyAnswer,
+  type AnswerValue,
+} from "@repo/trpc/server/routes/responses/response-schema";
 import { CheckCircle2Icon, SendIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -20,12 +24,6 @@ type PublicFormProps = {
   formId: string;
   fields: Field[];
 };
-
-type AnswerValue = string | number | string[] | null;
-
-function isEmptyAnswer(value: AnswerValue) {
-  return value === null || value === "" || (Array.isArray(value) && value.length === 0);
-}
 
 function MultiSelectAnswer({
   field,

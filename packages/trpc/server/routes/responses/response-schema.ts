@@ -16,3 +16,7 @@ export const responseIdInputSchema = z.object({
 });
 
 export type AnswerValue = z.infer<typeof answerValueSchema>;
+
+export function isEmptyAnswer(value: AnswerValue) {
+  return value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
