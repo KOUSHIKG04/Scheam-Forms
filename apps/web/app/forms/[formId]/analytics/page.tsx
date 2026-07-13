@@ -1,5 +1,11 @@
 import Link from "next/link";
-import { ArrowLeftIcon, BarChart3Icon, FileTextIcon, ListChecksIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  BarChart3Icon,
+  FileTextIcon,
+  InboxIcon,
+  ListChecksIcon,
+} from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Progress } from "~/components/ui/progress";
@@ -53,9 +59,17 @@ export default async function AnalyticsPage({ params }: AnalyticsPageProps) {
             )}
           </div>
 
-          <Button asChild>
-            <Link href={`/forms/${formId}`}>Open public form</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <Link href={`/forms/${formId}/responses`}>
+                <InboxIcon />
+                Responses
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link href={`/forms/${formId}`}>Open public form</Link>
+            </Button>
+          </div>
         </header>
 
         <section className="mb-6 grid gap-4 md:grid-cols-3">

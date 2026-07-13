@@ -50,6 +50,13 @@
       "when": 1783837280763,
       "tag": "0006_fat_domino",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1783931218937,
+      "tag": "0007_famous_cammi",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeftIcon, Settings2Icon } from "lucide-react";
+import { ArrowLeftIcon, InboxIcon, Settings2Icon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { api } from "~/trpc/server";
 import { AddFieldButton } from "./add-field-button";
@@ -58,6 +58,12 @@ export default async function BuilderPage({ params }: BuilderPageProps) {
               </Button>
               <Button variant="outline" asChild>
                 <Link href={`/forms/${formId}/analytics`}>Analytics</Link>
+              </Button>
+              <Button variant="outline" asChild>
+                <Link href={`/forms/${formId}/responses`}>
+                  <InboxIcon />
+                  Responses
+                </Link>
               </Button>
 
               <span className="rounded-md border px-2 py-1 text-xs capitalize">{form.status}</span>
